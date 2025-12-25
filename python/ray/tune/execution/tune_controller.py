@@ -339,11 +339,30 @@ class TuneController:
 
         driver_staging_path = self._storage.experiment_driver_staging_path
         os.makedirs(driver_staging_path, exist_ok=True)
-        with open(
-            Path(driver_staging_path, self.experiment_state_file_name),
-            "w",
-        ) as f:
-            json.dump(runner_state, f, cls=TuneFunctionEncoder)
+        save_successful = False
+        for i in range(5):
+            try:
+                # Try up to 5 times to avoid issues with NFS/file system delays
+                with open(
+                    Path(driver_staging_path, self.experiment_state_file_name),
+                    "w",
+                ) as f:
+                    json.dump(runner_state, f, cls=TuneFunctionEncoder)
+
+            except Exception as e:
+                last_exception = e
+                logger.warning(
+                    f"Attempt {i+1}/5: "
+                    f"Failed to write experiment checkpoint to "
+                    f"{self.experiment_state_path}: {str(e)}\n"
+                    f"{traceback.format_exc()}"
+                )
+                time.sleep(1)
+            else:
+                save_successful = True
+                break
+        if not save_successful:
+            raise last_exception
 
         self._search_alg.save_to_dir(driver_staging_path, session_str=self._session_str)
         self._callbacks.save_to_dir(driver_staging_path, session_str=self._session_str)
